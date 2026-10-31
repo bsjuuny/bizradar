@@ -95,6 +95,9 @@ Implemented (Phase 1):
   .content_hash` this row was computed against - re-analysis only happens when either it
   or `prompt_version` changes), `error_message`. Phase 5 added
   `min_experience_years`/`required_qualifications` (AI-extracted, feed the Match Engine).
+  These columns hold the *grounded* answer (worker/ai/analysis_grounding.py); the model's
+  raw answer is kept in `model_output` (jsonb, `20261031100000_project_analyses_model_output
+  .sql`) for `worker/jobs/analysis_reground.py`. Nothing in the web reads it.
   RLS: any authenticated user can `select`; only `service_role` writes.
 - `match_scores` - one row per (company, opportunity), `unique(company_id,
   opportunity_id)`: 7 category scores (`technology_score` 0-30, `business_type_score`

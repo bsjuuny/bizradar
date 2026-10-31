@@ -1,3 +1,5 @@
+from postgrest import ReturnMethod
+
 from worker.repositories import project_analyses
 
 
@@ -10,7 +12,8 @@ class _FakeTable:
     def __init__(self, captured: list[dict]):
         self._captured = captured
 
-    def upsert(self, row: dict, on_conflict: str):
+    def upsert(self, row: dict, on_conflict: str, returning: ReturnMethod):
+        assert returning == ReturnMethod.minimal
         self._captured.append(row)
         return _FakeExecute()
 
@@ -93,3 +96,33 @@ def test_a_failed_row_is_always_pending_regardless_of_current_prompt_version(mon
         "LIKELY_IT", 5, current_prompt_version="v99"
     )
     assert [c["id"] for c in pending] == ["opp-1"]
+
+
+def test_upsert_success_keeps_the_model_output_next_to_the_grounded_columns(monkeypatch):
+    from worker.ai.schemas import ProjectExtraction
+
+    captured: list[dict] = []
+    monkeypatch.setattr(project_analyses, "get_service_client", lambda: _FakeClient(captured))
+    raw = ProjectExtraction(
+        project_type="AI_ML", summary="요약", required_qualifications=["SW사업자 등록"]
+    )
+    grounded = raw.model_copy(update={"project_type": "OTHER", "required_qualifications": []})
+
+    project_analyses.upsert_success(
+        "opp-1",
+        "hash",
+        grounded,
+        model="m",
+        model_version="v",
+        prompt_version="v5",
+        model_output=raw,
+    )
+    project_analyses.upsert_success(
+        "opp-2", "hash", grounded, model="m", model_version="v", prompt_version="v5"
+    )
+
+    assert captured[0]["project_type"] == "OTHER"
+    assert captured[0]["required_qualifications"] == []
+    assert captured[0]["model_output"]["project_type"] == "AI_ML"
+    assert captured[0]["model_output"]["required_qualifications"] == ["SW사업자 등록"]
+    assert captured[1]["model_output"] is None

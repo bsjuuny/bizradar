@@ -12,6 +12,7 @@ import asyncio
 import logging
 from datetime import UTC, datetime
 
+from worker.ai.analysis_grounding import ground_extraction
 from worker.ai.base import AIProviderError
 from worker.ai.ollama_provider import PROMPT_VERSION, OllamaProvider
 from worker.repositories.project_analyses import (
@@ -31,6 +32,8 @@ def _build_prompt_text(opportunity: dict) -> str:
         lines.append(f"발주기관: {opportunity['organization']}")
     if opportunity.get("demand_organization"):
         lines.append(f"수요기관: {opportunity['demand_organization']}")
+    if opportunity.get("procurement_category"):
+        lines.append(f"조달분류: {opportunity['procurement_category']}")
     if opportunity.get("budget_amount"):
         lines.append(f"배정예산: {opportunity['budget_amount']:,.0f}원")
     return "\n".join(lines)
@@ -52,7 +55,8 @@ async def _analyze_batch(batch_size: int) -> tuple[int, int]:
         for opportunity in pending:
             text = _build_prompt_text(opportunity)
             try:
-                extraction = await provider.extract_project(text)
+                raw = await provider.extract_project(text)
+                extraction = ground_extraction(raw, title=opportunity["title"], source_text=text)
                 upsert_success(
                     opportunity["id"],
                     opportunity["content_hash"],
@@ -60,6 +64,7 @@ async def _analyze_batch(batch_size: int) -> tuple[int, int]:
                     model=provider.settings.ollama_model,
                     model_version=model_version,
                     prompt_version=PROMPT_VERSION,
+                    model_output=raw,
                 )
                 succeeded += 1
             except AIProviderError as exc:

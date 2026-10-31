@@ -147,3 +147,44 @@ def test_run_does_not_raise_when_provider_setup_fails(monkeypatch, caplog):
         analyze_job.run()  # must not raise
 
     assert any("analyze job failed entirely" in r.message for r in caplog.records)
+
+
+def test_build_prompt_text_includes_procurement_category():
+    text = analyze_job._build_prompt_text(
+        {**OPP_B, "procurement_category": "소프트웨어유지및지원서비스"}
+    )
+    assert "조달분류: 소프트웨어유지및지원서비스" in text
+
+
+def test_run_grounds_extraction_before_saving(monkeypatch):
+    invented = ProjectExtraction(
+        project_type="AI_ML",
+        summary="요약",
+        required_qualifications=["SW사업자 등록"],
+        min_experience_years=3,
+    )
+    monkeypatch.setattr(
+        analyze_job, "get_pending_opportunities", lambda category, limit, **kw: [OPP_B]
+    )
+    monkeypatch.setattr(
+        analyze_job, "OllamaProvider", lambda: FakeProvider(results={OPP_B["id"]: invented})
+    )
+    saved = []
+    outputs = []
+
+    def upsert_success(opp_id, content_hash, extraction, **kw):
+        saved.append(extraction)
+        outputs.append(kw["model_output"])
+
+    monkeypatch.setattr(analyze_job, "upsert_success", upsert_success)
+    monkeypatch.setattr(analyze_job, "upsert_failure", lambda *a, **kw: pytest.fail("unexpected"))
+
+    analyze_job.run()
+
+    # The model's answer is kept as it was, next to the grounded one.
+    assert outputs == [invented]
+
+    # "정보시스템 유지보수 용역": no AI word, no qualification or years in the source.
+    assert saved[0].project_type == "MAINTENANCE"
+    assert saved[0].required_qualifications == []
+    assert saved[0].min_experience_years is None

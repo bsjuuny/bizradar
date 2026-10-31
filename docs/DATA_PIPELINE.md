@@ -278,6 +278,38 @@ model load); subsequent calls with the model already resident in memory were muc
 (~9s in the same session). `REQUEST_TIMEOUT_SECONDS = 300` in `ollama_provider.py`
 accounts for the cold-start case.
 
+### Grounding (2026-10-31, prompt v5)
+
+With that thin input, qwen3.5:9b still filled the fields it was asked for: of 4,024
+analyses, 1,529 (38%) had `required_qualifications`, 492 technologies and 70
+`min_experience_years`, none present in the input, and "AI" in a title made it AI_ML
+(779 of 899, including 행사·연수·영향평가 notices). Those values feed the match score and
+the market stats. `worker/ai/analysis_grounding.py` now runs on every extraction before
+it is saved: list items and experience years survive only if they literally appear in
+the prompt text (qualifications must also name one - 인증/등록/면허/...), and title
+keywords set project_type ahead of the model (행사 → OTHER unless the title also builds a
+system, 감리/ISP/영향평가 → CONSULTING, pure 유지보수/유지관리 → MAINTENANCE, AI_ML only with
+an AI word in the title). Qualifications also need a bidder cue in the source (보유,
+참가자격, 이상, ...) - "ISMS-P 인증 대응 시스템 구축" is the deliverable, not a requirement;
+experience needs "N년 이상"/"경력 N년", so a contract term like "유지보수(3년)" is not one;
+Latin technology names need a word boundary ("Go" is not in "Google").
+Stored rows are re-grounded without Ollama by
+`python -m worker.jobs.analysis_reground --dry-run` then without `--dry-run`; run it after
+every change to the grounding rules, with the worker stopped. The model's own answer is
+kept in `project_analyses.model_output` (migration 20261031100000) and reground works from
+that, so fixing an over-reaching rule and re-running restores what it had overridden -
+the first rules turned "사이버연수원 클라우드 서비스 전환" and "유등축제 AI플랫폼 개발" into
+OTHER, which before this column could only be undone from a pre-run dump. Rows analyzed
+before the column existed were backfilled from that dump (local DB, all 4,793 SUCCESS
+rows); a row without `model_output` falls back to its stored columns. Result (local DB, 2026-10-31): 2,506 of
+4,793 rows changed, qualifications/experience empty everywhere, technologies kept on 133
+rows (mostly AI, GIS, ISMS-P - a few title words like "감리" still slip through).
+
+Measured on 12 random notices with the v5 prompt: project_type right on all 12; the
+model still invented a qualification on 10 of them, all removed by grounding. An earlier
+v5 draft that listed CONSULTING first in the type hints pulled 7 of 12 to CONSULTING
+("구축 용역", "기능 개발") - keep the per-type definitions even-handed.
+
 ## Match Engine (implemented, Phase 5: rule-based, no LLM)
 
 `worker/matching/engine.py` - pure functions, no I/O, no DB access. 100 points total:
@@ -330,6 +362,39 @@ If the stored scores can't be read, every pair is written as before. A failed ch
 retried row by row; after 5 failures in a row the rest are counted failed unattempted.
 `match job finished` logs `computed`, `written`, `unchanged`, `failed`. `computed_at`
 therefore now means "last time the score changed", not "last run" - nothing reads it.
+
+**Local cache (2026-10-18).** Reading every analysis, opportunity and stored score from
+Supabase on every 15-minute run used up the free plan's monthly egress quota: on
+2026-10-18 Supabase started answering every request with 402 `exceed_egress_quota` and
+the whole worker stopped. The job now keeps a SQLite copy of its inputs and the scores it
+last wrote (`worker/repositories/match_cache.py`, file at `match_cache_path`, default
+`.worker-state/match_cache.sqlite3`, gitignored). A normal run reads only the
+`project_analyses` rows whose `updated_at` is at or after the last watermark minus 10
+minutes, plus the analyzed opportunities whose own `opportunities` row changed since a
+second watermark (a deadline extended, a budget corrected - added 2026-10-31; before, a
+deadline extension kept `schedule_score` 0 for up to a day). Everything is re-read once
+every 24 hours (`refresh` in the log: `full` or `incremental`), which is what picks up a
+superseded revision (the old row isn't updated, a new one is inserted) or a `match_scores`
+row removed by a cascade. Scores are recorded in the copy only after the upsert succeeds,
+so a failed pair is retried next run. If stored scores can't be read during a full
+refresh, the cached ones are used and the refresh is retried next run.
+
+An opportunity that stops being scoreable - its re-analysis FAILED, or it left
+`opportunities_current` - has its `match_scores` rows deleted (log: `match: deleted scores
+of opportunities no longer scoreable`), on the incremental read that sees it and on every
+full refresh for anything left over. Until 2026-10-31 nothing deleted them and the web
+kept showing the last score; the first run removed 690 such rows (345 opportunities) from
+the local DB. The delete happens before the watermark moves, so a failed delete is
+retried next run.
+
+Deleting the file is safe: it costs one full refresh. The cache rebuilds itself when
+sqlite can't read the file (on open; a failure mid-run deletes it for the next run) or
+when it was written by an older layout (`SCHEMA_VERSION` in `match_cache.py` - bump it
+whenever a table's columns change).
+
+All worker writes also send `Prefer: return=minimal` (`returning=ReturnMethod.minimal`).
+supabase-py's default echoes every written row back - for `opportunities` and
+`support_programs` that includes `raw_payload` - and no caller reads it.
 
 Live-verified (2026-08-07): created a temporary realistic company profile directly via
 script (business_type "AI 개발사", budget 10M-200M, experience_years 5, one

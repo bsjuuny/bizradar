@@ -31,3 +31,6 @@ Thumbs.db
 
 # Target-specific normalization approvals, plans and inter-process locks
 .support-refresh/
+
+# Worker local state (match_job's SQLite cache) - a copy of Supabase data, rebuilt on demand
+.worker-state/

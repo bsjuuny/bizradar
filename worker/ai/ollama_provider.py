@@ -26,7 +26,9 @@ from worker.config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
 
-PROMPT_VERSION = "v4"  # v3 bounded array lengths; v4 dedupes list fields (schemas.py)
+# v3 bounded array lengths; v4 dedupes list fields (schemas.py); v5 says the input is
+# metadata only and adds 조달분류 (output is also grounded - ai/analysis_grounding.py)
+PROMPT_VERSION = "v5"
 CHALLENGE_PROMPT_VERSION = "challenge-v1"
 # A single call was observed at ~61s on CPU; leave generous headroom rather than
 # guessing at a "safe" lower number that might flake on a slower run.
@@ -231,12 +233,19 @@ class OllamaProvider(AIProvider):
 
     async def extract_project(self, text: str) -> ProjectExtraction:
         prompt = (
-            "다음 공공 입찰공고를 분석해서 JSON으로 답하라. "
-            "기술 스택은 공고 내용에 명시적으로 언급되거나 강하게 암시된 것만 포함하라. "
-            "요구 경력(예: '유사사업 수행실적 3년 이상')이 명시되어 있으면 "
-            "min_experience_years에 숫자만 넣고, 없으면 null로 두라. "
-            "요구 자격/인증(예: 'SW사업자 등록', '정보보호관리체계 인증')이 있으면 "
-            "required_qualifications에 나열하고, 없으면 빈 배열로 두라. "
+            "다음은 공공 입찰공고의 목록 정보(공고명·기관·조달분류·예산)뿐이며 "
+            "제안요청서 본문은 없다. 이 정보만으로 JSON으로 답하라. "
+            "technologies에는 아래 글에 그 이름이 그대로 적힌 기술만 넣어라. "
+            "min_experience_years, required_qualifications, requirements, risks, "
+            "required_roles는 아래 글에 그대로 적혀 있을 때만 채우고, "
+            "아니면 null 또는 빈 배열로 두라. 일반적인 공공 사업 관행으로 추측하지 마라. "
+            "project_type은 공고명이 무엇을 하는 사업인지로 하나 고르라. "
+            "SYSTEM_BUILD=시스템·플랫폼·기능의 구축·개발·고도화·도입, "
+            "MAINTENANCE=운영·유지관리, CONSULTING=감리·ISP·ISMP·컨설팅·조사연구, "
+            "DATA_ANALYTICS=데이터 구축·분석, AI_ML=AI 모델이나 AI 서비스 자체를 만드는 사업, "
+            "INFRASTRUCTURE=서버·네트워크·장비·보안 인프라, OTHER=행사·교육 등 그 밖. "
+            "공고명에 AI라는 낱말이 있다고 AI_ML로 정하지 마라. "
+            "summary는 공고명을 한 문장으로 풀어 쓰고 없는 내용을 덧붙이지 마라. "
             "모든 배열 항목은 서로 중복되지 않아야 하며 각 배열은 최대 5개까지만 포함하라.\n\n"
             f"{text}"
         )

@@ -6,8 +6,11 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, cast
 
+from postgrest import ReturnMethod
+
 from worker.ai.schemas import ProjectExtraction
 from worker.repositories.opportunities import get_service_client
+from worker.repositories.paging import fetch_all_pages
 
 
 def upsert_success(
@@ -18,7 +21,10 @@ def upsert_success(
     model: str,
     model_version: str,
     prompt_version: str,
+    model_output: ProjectExtraction | None = None,
 ) -> None:
+    """`extraction` is the grounded result the columns hold; `model_output` the model's
+    answer before grounding, kept so worker/jobs/analysis_reground.py can re-ground it."""
     client = get_service_client()
     row: dict[str, Any] = {
         "opportunity_id": opportunity_id,
@@ -37,8 +43,11 @@ def upsert_success(
         "analyzed_at": datetime.now(UTC).isoformat(),
         "analyzed_content_hash": content_hash,
         "error_message": None,
+        "model_output": model_output.model_dump(mode="json") if model_output else None,
     }
-    client.table("project_analyses").upsert(row, on_conflict="opportunity_id").execute()
+    client.table("project_analyses").upsert(
+        row, on_conflict="opportunity_id", returning=ReturnMethod.minimal
+    ).execute()
 
 
 def upsert_failure(opportunity_id: str, content_hash: str, error_message: str) -> None:
@@ -66,7 +75,9 @@ def upsert_failure(opportunity_id: str, content_hash: str, error_message: str) -
         "prompt_version": None,
         "error_message": error_message[:2000],
     }
-    client.table("project_analyses").upsert(row, on_conflict="opportunity_id").execute()
+    client.table("project_analyses").upsert(
+        row, on_conflict="opportunity_id", returning=ReturnMethod.minimal
+    ).execute()
 
 
 def get_pending_opportunities(
@@ -92,7 +103,10 @@ def get_pending_opportunities(
     candidates = cast(
         "list[dict[str, Any]]",
         client.table("opportunities_current")
-        .select("id, title, organization, demand_organization, budget_amount, content_hash")
+        .select(
+            "id, title, organization, demand_organization, budget_amount,"
+            " procurement_category, content_hash"
+        )
         .eq("category", category)
         .order("posted_at", desc=True)
         .limit(max(limit * 4, 20))
@@ -126,3 +140,37 @@ def get_pending_opportunities(
 
     pending = [c for c in candidates if needs_analysis(c)]
     return pending[:limit]
+
+
+GROUNDED_COLUMNS = (
+    "project_type",
+    "technologies",
+    "required_roles",
+    "requirements",
+    "risks",
+    "min_experience_years",
+    "required_qualifications",
+)
+
+
+def fetch_success_analyses_for_reground() -> list[dict[str, Any]]:
+    """Every SUCCESS analysis with the opportunity fields its prompt text is built from
+    (worker/jobs/analysis_reground.py)."""
+    client = get_service_client()
+    columns = (
+        "id, opportunity_id, "
+        + ", ".join(GROUNDED_COLUMNS)
+        + ", model_output, opportunity:opportunities(title, organization, demand_organization,"
+        " budget_amount, procurement_category)"
+    )
+    return fetch_all_pages(
+        lambda: client.table("project_analyses").select(columns).eq("status", "SUCCESS"),
+        key="id",
+    )
+
+
+def update_analysis_fields(analysis_id: str, changes: dict[str, Any]) -> None:
+    client = get_service_client()
+    client.table("project_analyses").update(changes, returning=ReturnMethod.minimal).eq(
+        "id", analysis_id
+    ).execute()
