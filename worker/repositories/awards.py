@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from postgrest import ReturnMethod
+
 from worker.collectors.g2b_awards import G2BAwardResult
 from worker.repositories.opportunities import get_service_client
 
@@ -52,10 +54,13 @@ def upsert_award_results(
         client.table("g2b_award_results").upsert(
             rows[offset : offset + batch_size],
             on_conflict="external_id",
+            returning=ReturnMethod.minimal,
         ).execute()
     return len(rows)
 
 
 def upsert_award_result(result: G2BAwardResult) -> None:
     row = award_result_to_row(result)
-    get_service_client().table("g2b_award_results").upsert(row, on_conflict="external_id").execute()
+    get_service_client().table("g2b_award_results").upsert(
+        row, on_conflict="external_id", returning=ReturnMethod.minimal
+    ).execute()

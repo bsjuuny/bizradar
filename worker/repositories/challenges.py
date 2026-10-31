@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+from postgrest import ReturnMethod
+
 from worker.challenges.models import ChallengeAIAnalysis, ChallengeNormalized
 from worker.repositories.opportunities import get_service_client
 
@@ -93,13 +95,16 @@ def upsert_challenge(normalized: ChallengeNormalized) -> None:
     existing = cast("list[dict[str, Any]]", response.data or [])
     row = _row(normalized)
     if not existing:
-        client.table("challenges").upsert(row, on_conflict="dedupe_key").execute()
+        client.table("challenges").upsert(
+            row, on_conflict="dedupe_key", returning=ReturnMethod.minimal
+        ).execute()
         return
 
     current = existing[0]
     if normalized.source_priority > int(current["source_priority"]):
         client.table("challenges").update(
-            {"last_checked_at": normalized.last_checked_at.isoformat()}
+            {"last_checked_at": normalized.last_checked_at.isoformat()},
+            returning=ReturnMethod.minimal,
         ).eq("id", current["id"]).execute()
         return
 
@@ -113,7 +118,9 @@ def upsert_challenge(normalized: ChallengeNormalized) -> None:
                 "external_ai_api_policy",
             }:
                 row.pop(key)
-    client.table("challenges").update(row).eq("id", current["id"]).execute()
+    client.table("challenges").update(row, returning=ReturnMethod.minimal).eq(
+        "id", current["id"]
+    ).execute()
 
 
 def get_pending_challenges(limit: int) -> list[dict[str, Any]]:
@@ -166,7 +173,9 @@ def update_challenge_analysis(
     from datetime import UTC, datetime
 
     row["analyzed_at"] = datetime.now(UTC).isoformat()
-    get_service_client().table("challenges").update(row).eq("id", challenge_id).execute()
+    get_service_client().table("challenges").update(row, returning=ReturnMethod.minimal).eq(
+        "id", challenge_id
+    ).execute()
 
 
 def record_source_status(
@@ -194,5 +203,5 @@ def record_source_status(
     else:
         row["last_failure_at"] = now
     get_service_client().table("challenge_source_status").upsert(
-        row, on_conflict="source_id"
+        row, on_conflict="source_id", returning=ReturnMethod.minimal
     ).execute()

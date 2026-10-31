@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from postgrest import ReturnMethod
 
 from worker.collectors.bizinfo import BizInfoNormalizedProgram, StoredRow
 from worker.repositories import support_programs
@@ -14,12 +15,21 @@ class _RecordingQuery:
         self._client = client
         self._request: dict[str, Any] = {"table": table}
 
-    def update(self, values: dict[str, Any]) -> "_RecordingQuery":
-        self._request.update(op="update", values=values)
+    def update(
+        self, values: dict[str, Any], returning: ReturnMethod = ReturnMethod.representation
+    ) -> "_RecordingQuery":
+        self._request.update(op="update", values=values, returning=returning)
         return self
 
-    def upsert(self, values: dict[str, Any], on_conflict: str = "") -> "_RecordingQuery":
-        self._request.update(op="upsert", values=values, on_conflict=on_conflict)
+    def upsert(
+        self,
+        values: dict[str, Any],
+        on_conflict: str = "",
+        returning: ReturnMethod = ReturnMethod.representation,
+    ) -> "_RecordingQuery":
+        self._request.update(
+            op="upsert", values=values, on_conflict=on_conflict, returning=returning
+        )
         return self
 
     def in_(self, column: str, values: list[str]) -> "_RecordingQuery":
@@ -109,6 +119,7 @@ def test_seen_rows_get_a_fresh_last_seen_at(client):
     (request,) = client.requests
     assert request["in"] == ("id", ["row-a", "row-b"])
     assert datetime.fromisoformat(request["values"]["last_seen_at"]).tzinfo is not None
+    assert request["returning"] == ReturnMethod.minimal
 
 
 def test_bizinfo_upsert_records_the_row_as_seen(client):
@@ -123,6 +134,8 @@ def test_bizinfo_upsert_records_the_row_as_seen(client):
     (request,) = client.requests  # one request for both
     assert request["op"] == "upsert"
     assert request["on_conflict"] == "source,external_id"
+    # The rows carry raw_payload; echoing them back is egress nothing reads.
+    assert request["returning"] == ReturnMethod.minimal
     assert [row["external_id"] for row in request["values"]] == ["PBLN_1", "PBLN_2"]
     assert all(row["last_seen_at"] for row in request["values"])
     # A multi-row upsert needs the same keys on every row.

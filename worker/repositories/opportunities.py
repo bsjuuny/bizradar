@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import threading
 
+from postgrest import ReturnMethod
 from supabase import Client, create_client
 
 from worker.collectors.g2b import G2BNormalizedOpportunity
@@ -55,4 +56,6 @@ def upsert_opportunity(normalized: G2BNormalizedOpportunity) -> None:
         "participation_limited": normalized.participation_limited,
         "procurement_category": normalized.procurement_category,
     }
-    client.table("opportunities").upsert(row, on_conflict="source,external_id").execute()
+    client.table("opportunities").upsert(
+        row, on_conflict="source,external_id", returning=ReturnMethod.minimal
+    ).execute()

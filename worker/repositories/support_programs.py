@@ -11,6 +11,8 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, cast
 
+from postgrest import ReturnMethod
+
 from worker.collectors.bizinfo import BizInfoNormalizedProgram, StoredRow
 from worker.collectors.kstartup import KStartupNormalizedProgram
 from worker.collectors.kstartup import StoredRow as KStartupStoredRow
@@ -62,7 +64,7 @@ def upsert_kstartup_programs(programs: Sequence[KStartupNormalizedProgram]) -> N
         row["supervising_type"] = normalized.supervising_type
         rows.append(row)
     get_service_client().table("support_programs").upsert(
-        rows, on_conflict="source,external_id"
+        rows, on_conflict="source,external_id", returning=ReturnMethod.minimal
     ).execute()
 
 
@@ -93,7 +95,9 @@ def upsert_bizinfo_programs(programs: Sequence[BizInfoNormalizedProgram]) -> Non
         row["application_period_text"] = normalized.application_period_text
         row["last_seen_at"] = seen_at
         rows.append(row)
-    client.table("support_programs").upsert(rows, on_conflict="source,external_id").execute()
+    client.table("support_programs").upsert(
+        rows, on_conflict="source,external_id", returning=ReturnMethod.minimal
+    ).execute()
 
 
 def _read_all(table: str, columns: str, narrow: Callable[[Any], Any]) -> list[dict[str, Any]]:
@@ -324,4 +328,6 @@ def update_programs(row_ids: Sequence[str], changes: Mapping[str, Any]) -> None:
     """Write the same `changes` to every row in `row_ids`, a chunk per request."""
     client = get_service_client()
     for chunk in chunked(row_ids, _UPDATE_CHUNK_SIZE):
-        client.table("support_programs").update(dict(changes)).in_("id", chunk).execute()
+        client.table("support_programs").update(dict(changes), returning=ReturnMethod.minimal).in_(
+            "id", chunk
+        ).execute()

@@ -1,6 +1,8 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from postgrest import ReturnMethod
+
 from worker.collectors.g2b_awards import G2BAwardResult
 from worker.repositories import awards
 
@@ -14,8 +16,10 @@ class _FakeTable:
     def __init__(self, captured: list[dict]):
         self._captured = captured
 
-    def upsert(self, row: dict, on_conflict: str):
+    def upsert(self, row: dict, on_conflict: str, returning: ReturnMethod):
         assert on_conflict == "external_id"
+        # Echoing the stored row back costs egress and nothing reads it.
+        assert returning == ReturnMethod.minimal
         self._captured.append(row)
         return _FakeExecute()
 

@@ -8,6 +8,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, cast
 
+from postgrest import ReturnMethod
+
 from worker.repositories.opportunities import get_service_client
 from worker.repositories.paging import chunked as _chunked
 
@@ -149,5 +151,5 @@ def mark_sent(company_id: str, opportunity_ids: list[str]) -> None:
     client = get_service_client()
     rows = [{"company_id": company_id, "opportunity_id": opp_id} for opp_id in opportunity_ids]
     client.table("watch_notifications_sent").upsert(
-        rows, on_conflict="company_id,opportunity_id"
+        rows, on_conflict="company_id,opportunity_id", returning=ReturnMethod.minimal
     ).execute()
