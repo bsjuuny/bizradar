@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireCompany, requireUser } from "@/lib/dal";
 import { NavLinks } from "./nav-links";
+import { DataSourceNotice } from "@/components/data-source-notice";
 import { logout } from "./actions";
 import { isChallengeEnabled, isPlatformAdmin } from "@/lib/features";
 
@@ -35,6 +36,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </header>
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-10">{children}</main>
+      <DataSourceNotice />
     </div>
   );
 }
