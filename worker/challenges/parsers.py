@@ -18,6 +18,9 @@ from worker.challenges.models import (
 
 SEOUL = ZoneInfo("Asia/Seoul")
 CLOSING_SOON_DAYS = 7
+_SHORT_DATE = r"(?<!\d)(\d{1,2})\s*[.\-/월]\s*(\d{1,2})"
+# Same limit as 기업마당 (worker/collectors/bizinfo.py).
+_MAX_ROLLED_OVER_DAYS = 183
 _TRACKING_PARAMS = {
     "fbclid",
     "gclid",
@@ -88,35 +91,50 @@ def parse_date_range(
         deadline = now + timedelta(days=int(d_day.group(1)))
         return None, datetime.combine(deadline.date(), time(23, 59, 59), tzinfo=SEOUL)
 
-    # Full start date followed by a full or month/day-only end date.
-    full = re.findall(r"(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})", text)
+    # Dates with a year; either side of a range may leave its year out.
+    full = list(re.finditer(r"(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})", text))
     if len(full) >= 2:
-        start = _to_datetime(*map(int, full[0]), end=False)
-        end = _to_datetime(*map(int, full[1]), end=True)
+        start = _to_datetime(*map(int, full[0].groups()), end=False)
+        end = _to_datetime(*map(int, full[1].groups()), end=True)
         return start, end
     if len(full) == 1:
-        start_values = tuple(map(int, full[0]))
-        remainder = text[text.find(full[0][2]) + len(full[0][2]) :]
-        short_dates = re.findall(r"(?<!\d)(\d{1,2})\s*[.\-/월]\s*(\d{1,2})", remainder)
+        year, month, day = map(int, full[0].groups())
+        short_dates = re.findall(_SHORT_DATE, text[full[0].end() :])
         if short_dates:
-            month, day = map(int, short_dates[-1])
+            end_month, end_day = map(int, short_dates[-1])
+            # "2026.12.20 ~ 1.5" ends in the next year.
+            rolled_over = (end_month, end_day) < (month, day)
+            start = _to_datetime(year, month, day, end=False)
+            end = _to_datetime(year + rolled_over, end_month, end_day, end=True)
+            if rolled_over and start and end and (end - start).days > _MAX_ROLLED_OVER_DAYS:
+                return None, None  # "10.20 ~ 10.2" is a typo, not a year-long window
+            return start, end
+        # "12.20 ~ 2027.1.5": the year is on the end date only.
+        yearless_start = re.search(
+            _SHORT_DATE + r"[^~～∼〜\-]*(?:[~～∼〜\-]|부터)\s*$", text[: full[0].start()]
+        )
+        if yearless_start:
+            start_month, start_day = map(int, yearless_start.groups())
+            start_year = year - ((start_month, start_day) > (month, day))
             return (
-                _to_datetime(*start_values, end=False),
-                _to_datetime(start_values[0], month, day, end=True),
+                _to_datetime(start_year, start_month, start_day, end=False),
+                _to_datetime(year, month, day, end=True),
             )
         # A lone explicit date in a "까지" expression is an end date, not a start date.
-        parsed = _to_datetime(*start_values, end="까지" in text)
+        parsed = _to_datetime(year, month, day, end="까지" in text)
         return (None, parsed) if "까지" in text else (parsed, parsed)
 
-    korean_end = re.search(r"(?:(20\d{2})년\s*)?(\d{1,2})월\s*(\d{1,2})일?\s*까지", text)
+    korean_end = re.search(r"(\d{1,2})월\s*(\d{1,2})일?\s*까지", text)
     if korean_end:
-        year = int(korean_end.group(1) or now.year)
-        return None, _to_datetime(
-            year,
-            int(korean_end.group(2)),
-            int(korean_end.group(3)),
-            end=True,
-        )
+        # No year at all: take the one that puts the deadline closest to today, so
+        # "1월 5일까지" read in December is next January.
+        month, day = map(int, korean_end.groups())
+        candidates = [
+            candidate
+            for year in (now.year - 1, now.year, now.year + 1)
+            if (candidate := _to_datetime(year, month, day, end=True))
+        ]
+        return None, min(candidates, key=lambda candidate: abs(candidate - now), default=None)
     return None, None
 
 

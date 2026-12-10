@@ -1,5 +1,7 @@
 from datetime import datetime
 
+import pytest
+
 from worker.challenges.ai_policy import analyze_ai_policy
 from worker.challenges.parsers import (
     SEOUL,
@@ -19,6 +21,47 @@ def test_date_parser_handles_full_and_short_end_date():
 
     assert start == datetime(2026, 7, 22, tzinfo=SEOUL)
     assert end == datetime(2026, 8, 31, 23, 59, 59, tzinfo=SEOUL)
+
+
+@pytest.mark.parametrize(
+    ("text", "start", "end"),
+    [
+        # A year-less end before the start is in the next year.
+        ("2026.12.20 ~ 1.5", (2026, 12, 20), (2027, 1, 5)),
+        ("2026년 12월 20일 ~ 1월 5일", (2026, 12, 20), (2027, 1, 5)),
+        ("2026년 12월 20일부터 다음 해 1월 5일까지", (2026, 12, 20), (2027, 1, 5)),
+        # The year on the end date only.
+        ("12.20 ~ 2027.1.5", (2026, 12, 20), (2027, 1, 5)),
+        ("12월 20일(일) 09:00부터 2027년 1월 5일까지", (2026, 12, 20), (2027, 1, 5)),
+        ("8.1 ~ 2026.8.31", (2026, 8, 1), (2026, 8, 31)),
+        # The day "20" also appears inside the year.
+        ("2026.12.20까지", None, (2026, 12, 20)),
+        ("2026.12.20", (2026, 12, 20), (2026, 12, 20)),
+        # A typo must not become a year-long window.
+        ("2026.10.20 ~ 10.2", None, None),
+    ],
+)
+def test_date_parser_places_year_less_dates(text, start, end):
+    parsed_start, parsed_end = parse_date_range(text)
+
+    assert (parsed_start and parsed_start.timetuple()[:3]) == start
+    assert (parsed_end and parsed_end.timetuple()[:3]) == end
+
+
+@pytest.mark.parametrize(
+    ("text", "today", "end"),
+    [
+        ("1월 5일까지", (2026, 12, 25), (2027, 1, 5)),
+        ("12월 20일 ~ 1월 5일까지", (2026, 12, 25), (2027, 1, 5)),
+        ("1월 5일까지", (2027, 1, 3), (2027, 1, 5)),
+        ("12월 31일까지", (2027, 1, 3), (2026, 12, 31)),
+        ("10월 31일까지", (2026, 12, 25), (2026, 10, 31)),
+    ],
+)
+def test_date_parser_picks_the_year_nearest_to_today(text, today, end):
+    _, parsed_end = parse_date_range(text, reference=datetime(*today, tzinfo=SEOUL))
+
+    assert parsed_end.timetuple()[:3] == end
 
 
 def test_date_parser_does_not_invent_unknown_deadlines():

@@ -93,6 +93,18 @@ def upsert_challenge(normalized: ChallengeNormalized) -> None:
         .execute()
     )
     existing = cast("list[dict[str, Any]]", response.data or [])
+    if not existing:
+        # dedupe_key includes the deadline, so a corrected or extended date changes it.
+        # The notice's own row must still be found: (source_id, external_id) is unique.
+        response = (
+            client.table("challenges")
+            .select("id,source_priority,content_hash")
+            .eq("source_id", normalized.source_id)
+            .eq("external_id", normalized.external_id)
+            .limit(1)
+            .execute()
+        )
+        existing = cast("list[dict[str, Any]]", response.data or [])
     row = _row(normalized)
     if not existing:
         client.table("challenges").upsert(
