@@ -51,6 +51,20 @@ Policy values are `REQUIRED`, `ALLOWED`, `LIMITED`, `PROHIBITED`, and `UNKNOWN`.
 An affirmative value is accepted only with source evidence. Missing or ambiguous language
 is always `UNKNOWN`; absence of a prohibition is never treated as permission.
 
+Rules (`worker/challenges/ai_policy.py`, cases in `test_challenge_ai_policy.py`):
+
+- negated, hedged ("추후 공지", "여부", questions) or conditional sentences never become
+  `ALLOWED`/`REQUIRED`;
+- `PROHIBITED` needs a denial attached directly to AI use; double negation, exceptions and a
+  notice that says both things resolve to `UNKNOWN`;
+- a model judgement is kept only when its quoted evidence is in the notice and that sentence
+  plainly supports it (`ground_ai_policies`). This is pattern matching, not language
+  understanding: show the original notice and treat the value as a hint.
+
+Rows analyzed before this change keep their old values, because an unchanged
+`content_hash` retains the previous analysis. They need a one-off recompute from
+`original_text` before the filter can be trusted.
+
 Collection first saves a deterministic, conservative rule result. Optional local Ollama
 analysis uses a JSON schema, extracts JSON from markdown/explanatory text, validates enums,
 and performs one repair attempt. If Ollama times out or returns invalid output, the record

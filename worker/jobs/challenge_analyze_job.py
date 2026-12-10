@@ -7,7 +7,7 @@ import logging
 from datetime import UTC, datetime
 
 from worker.ai.ollama_provider import CHALLENGE_PROMPT_VERSION, OllamaProvider
-from worker.challenges.ai_policy import analyze_ai_policy
+from worker.challenges.ai_policy import analyze_ai_policy, ground_ai_policies
 from worker.config import get_settings
 from worker.repositories.challenges import get_pending_challenges, update_challenge_analysis
 
@@ -47,7 +47,7 @@ async def _analyze(batch_size: int) -> tuple[int, int]:
             if provider is None:
                 provider = OllamaProvider()
             try:
-                analysis = await provider.analyze_challenge(text)
+                analysis = ground_ai_policies(await provider.analyze_challenge(text), text)
                 update_challenge_analysis(
                     challenge["id"],
                     analysis,

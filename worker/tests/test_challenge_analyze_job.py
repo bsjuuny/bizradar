@@ -1,6 +1,7 @@
 import httpx
 import pytest
 
+from worker.challenges.models import ChallengeAIAnalysis, PolicyAssessment
 from worker.jobs import challenge_analyze_job
 
 
@@ -64,3 +65,31 @@ async def test_llm_timeout_saves_conservative_failed_fallback(monkeypatch):
     assert updates[0][1]["status"] == "FAILED"
     assert updates[0][0][1].ai_policy.status == "UNKNOWN"
     assert "timed out" in updates[0][1]["error"]
+
+
+@pytest.mark.asyncio
+async def test_llm_permission_not_in_the_notice_is_saved_as_unknown(monkeypatch):
+    updates = []
+
+    class InventingProvider(FakeProvider):
+        async def analyze_challenge(self, text):
+            return ChallengeAIAnalysis(
+                ai_policy=PolicyAssessment(
+                    status="ALLOWED", confidence=0.9, evidence="AI 활용 가능"
+                )
+            )
+
+    monkeypatch.setattr(
+        challenge_analyze_job,
+        "get_pending_challenges",
+        lambda limit: [{"id": "1", "title": "AI 공모전", "original_text": "결과물을 제출"}],
+    )
+    monkeypatch.setattr(challenge_analyze_job, "OllamaProvider", InventingProvider)
+    monkeypatch.setattr(
+        challenge_analyze_job,
+        "update_challenge_analysis",
+        lambda *args, **kwargs: updates.append((args, kwargs)),
+    )
+
+    assert await challenge_analyze_job._analyze(5) == (1, 0)
+    assert updates[0][0][1].ai_policy.status == "UNKNOWN"
