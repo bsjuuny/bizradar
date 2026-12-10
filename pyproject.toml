@@ -3,6 +3,8 @@ name = "bizradar-worker"
 version = "0.1.0"
 description = "BizRadar local worker: collectors, AI analysis, matching, scheduler"
 requires-python = ">=3.12"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE", "NOTICE"]
 dependencies = [
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
@@ -21,7 +23,7 @@ dev = [
 ]
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]

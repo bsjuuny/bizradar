@@ -83,3 +83,14 @@ real project. Do not point them at production.
 
 - Sources, terms and what is still unconfirmed: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md)
 - Reporting vulnerabilities: [SECURITY.md](SECURITY.md)
+
+## License
+
+Copyright 2026 bsjuuny. The code in this repository is licensed under
+[AGPL-3.0-only](LICENSE). If you run a modified version as a network service, the license
+requires you to offer its source to the users of that service.
+
+The license covers **this repository's code only**. Collected public data, announcement
+texts, and the original source data inside `fixtures/` are excluded and remain under each
+provider's terms ([docs/DATA_SOURCES.md](docs/DATA_SOURCES.md)). Third-party components:
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

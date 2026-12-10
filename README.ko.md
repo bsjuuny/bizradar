@@ -55,3 +55,12 @@ docs/         아키텍처, DB, 파이프라인, 데이터 출처, 테스트
 
 - 출처·이용 조건·미확인 항목: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md)
 - 취약점 제보: [SECURITY.md](SECURITY.md)
+
+## 라이선스
+
+Copyright 2026 bsjuuny. 이 저장소의 코드는 [AGPL-3.0-only](LICENSE)로 배포한다. 수정한 버전을
+네트워크 서비스로 운영하면 이용자에게 그 소스를 제공해야 한다.
+
+라이선스는 **이 저장소의 코드에만** 적용된다. 수집한 공공데이터, 공고 본문, `fixtures/` 속 원본
+데이터는 제외이며 각 제공처의 조건을 따른다([docs/DATA_SOURCES.md](docs/DATA_SOURCES.md)).
+제3자 구성요소는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있다.
