@@ -1,93 +1,85 @@
 # BizRadar
 
-B2B SaaS MVP that helps IT/SI companies (5-50 employees) discover public-sector IT
-projects and government support programs, and track the public IT market.
+[한국어](README.ko.md)
 
-Status: **Phase 0-6 done** - repo/testing foundation, Supabase auth + company profile,
-the G2B bid and award collectors, Project Radar (browse/search announcements and see
-the winning company when published), Ollama-backed AI analysis (rule filter +
-structured extraction), and a rule-based Match Engine
-(Company Match settings + per-opportunity match score, no LLM), and **CHALLENGE**
-(official contest collection, search/filter/detail, conservative AI-policy evidence).
-See `docs/CHALLENGES.md`, `docs/MVP_SCOPE.md`
-for the phase plan and `docs/VERIFICATION_REPORT.md` for what has actually been
-implemented and verified so far.
+A self-hosted tool that collects Korean public-sector IT tenders, government support
+programs and official contests, and scores them against a company profile. It was built
+for small IT/SI companies (5-50 people). It is an MVP.
+
+**Status:** no public hosted service. You run the web app and the worker yourself. It is
+not an official service of any of the data providers. What does not work yet is listed in
+[KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+
+## What is implemented
+
+| Area | Notes |
+|---|---|
+| G2B (나라장터) tender and award collection | needs data.go.kr API keys |
+| Support programs: K-Startup and 기업마당 | duplicate announcements across sources are collapsed |
+| Contests from the data.go.kr notice board | HTML parsing; limited, see known issues |
+| Contest AI-use policy | rule-based, answers `UNKNOWN` when unclear |
+| Analysis with a local LLM (Ollama) | extracted values are checked against the notice text; the summary is not |
+| Match score | deterministic rules, no LLM |
+| Web: sign-up with approval, search, saved items, watch conditions, review queue | |
+| Telegram digest for watch conditions | needs your own bot |
+
+Not implemented: eligibility verdicts for support programs, market trend reports, and an
+individual-applicant mode ([design only](docs/INDIVIDUAL_APPLICANTS.md)).
+
+Tests run offline with fixtures and mocks. They do not show that a live integration works.
 
 ## Structure
 
 ```
-apps/web/     Next.js (Railway) - reads Supabase, never calls Ollama
-worker/       Python (local PC, PM2) - collectors, AI analysis, matching, scheduler
-supabase/     migrations, RLS tests, seed data
-fixtures/     mock API responses for DATA_MODE=mock (g2b, bizinfo, kstartup)
-docs/         architecture, database, data pipeline, infra, testing, troubleshooting
+apps/web/     Next.js - reads the database, never calls the LLM
+worker/       Python - collectors, analysis, matching, scheduler (run under PM2)
+supabase/     SQL migrations (RLS included) and an RLS script for a linked project
+fixtures/     sample API responses for DATA_MODE=mock (identifiers pseudonymized)
+docs/         architecture, database, pipeline, data sources, testing
 ```
 
-See `docs/ARCHITECTURE.md` for why web and worker are two independent runtimes that only
-share the Supabase database.
+The web app and the worker only share the database (Supabase Postgres + Auth). See
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-CHALLENGE is feature-flagged with `FEATURE_CHALLENGE=true`. Apply the additive Phase 6
-migration, then see `docs/CHALLENGES.md` for collection, scheduling, policy semantics,
-manual commands, and limitations.
+## Setup
 
-## Quick start
-
-**Web**
+You need Node 24, Python 3.12+, a Supabase project of your own, and optionally Ollama with
+`qwen3.5:9b`.
 
 ```bash
-cd apps/web
-npm install
-cp ../../.env.example .env.local   # fill in NEXT_PUBLIC_SUPABASE_URL / _ANON_KEY
-npm run dev
-```
-
-Visit `/signup` or `/login`. New users are sent through `/onboarding` (company profile
-creation) before reaching `/dashboard`, from where **Project Radar** (`/opportunities`)
-lists and searches collected G2B bid announcements, each showing a Company Match score
-once `/settings` (tech stack, budget range, experience, qualifications) is filled in.
-Auth/RLS setup is documented in `docs/DATABASE.md` and `docs/ARCHITECTURE.md`.
-
-**Worker - Windows**
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
-copy .env.worker.example .env.worker   # fill in Supabase, G2B_API_KEY, G2B_AWARD_API_KEY
-pm2 start ecosystem.config.cjs
-```
-
-**Worker - macOS / Linux**
-
-```bash
-python3 -m venv .venv
-./.venv/bin/python -m pip install -e ".[dev]"
-cp .env.worker.example .env.worker
-pm2 start ecosystem.config.cjs
-```
-
-This starts `g2b-collect` (hourly) and `g2b-award-collect` (every six hours when
-`G2B_AWARD_API_KEY` is configured - see `docs/DATA_PIPELINE.md` for API details),
-alongside `analyze` (every 10 minutes, batches of 5 - needs a local Ollama running with
-`qwen3.5:9b` pulled via
-`ollama pull qwen3.5:9b`, otherwise it logs a failure and skips itself each run, G2B
-collection is unaffected), and `match` (every 15 minutes, no external dependency -
-recomputes every company x analyzed-opportunity pair, see
-`docs/DATA_PIPELINE.md#match-engine-implemented-phase-5-rule-based-no-llm`).
-
-## Verifying changes
-
-```bash
-# apps/web
-npm run lint && npm run typecheck && npm run test:run && npm run build
-npm run test:e2e    # needs .env.worker + apps/web/.env.local filled in (real Supabase project)
-
-# worker (venv active, run from repo root)
-ruff check worker && ruff format --check worker && pytest && mypy worker
-
-# supabase (needs `npx supabase link`, see docs/DATABASE.md)
+# database: review, then apply all migrations to YOUR project
+npx supabase link
 npx supabase db push --dry-run
-python supabase/tests/test_rls_phase1.py
+npx supabase db push
+
+# web
+cd apps/web
+npm ci
+# create .env.local from ../../.env.example
+npm run dev
+
+# worker (repository root)
+python -m venv .venv
+.venv/Scripts/python -m pip install -e ".[dev]"      # macOS/Linux: .venv/bin/python
+# create the worker env file from .env.worker.example
+pm2 start ecosystem.config.cjs
 ```
 
-See `docs/TESTING.md` for what's covered and the testing policy (no skipping tests to
-turn them green, no disabling RLS to make a test pass).
+New companies start as pending. Set `ADMIN_EMAILS` for the web app to approve them at
+`/admin`. Contest features are on unless `FEATURE_CHALLENGE=false`; read
+[docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) before enabling them on a public instance.
+
+## Checks
+
+```bash
+ruff check worker && ruff format --check worker && pytest && mypy worker
+cd apps/web && npm run lint && npm run typecheck && npm run test:run && npm run build
+```
+
+`npm run test:e2e` and `supabase/tests/test_rls_phase1.py` create and delete data in a
+real project. Do not point them at production.
+
+## Data and security
+
+- Sources, terms and what is still unconfirmed: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md)
+- Reporting vulnerabilities: [SECURITY.md](SECURITY.md)

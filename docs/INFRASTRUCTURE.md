@@ -1,5 +1,8 @@
 # Infrastructure
 
+> 2026-12-10: nothing is publicly deployed. Railway below was the plan and was never used;
+> a later Vercel deployment (see `SUPPORT_PROGRAMS.md`) has been removed.
+
 ## Web (Railway)
 
 - Next.js 16 (App Router, TypeScript strict, Tailwind v4, shadcn/ui), deployed to
