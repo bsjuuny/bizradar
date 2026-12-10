@@ -228,6 +228,20 @@ Planned (later phases, see `docs/MVP_SCOPE.md`):
   (`worker/matching/engine.py:BUSINESS_TYPE_KEYWORDS`) - a deliberate, documented
   trade-off, not an oversight.
 
+## Onboarding goes through `create_company()` (2026-12-10)
+
+`20261210090000_company_onboarding_rpc.sql` removes the direct `INSERT` privilege and the
+insert policies on `companies` and `company_members`. The old policies allowed two things:
+omitting `approval_status` created an `APPROVED` company, and knowing a company's id was
+enough to join it as `owner`. The column now defaults to `PENDING`, and the web app calls
+the `create_company()` function instead (`apps/web/src/lib/onboarding-rls.test.ts` runs the
+migration SQL on an in-memory Postgres).
+
+Apply the migration and deploy the matching web build together: each is broken without the
+other. Existing rows are not changed, so after applying it check for companies with more
+than one member and for `APPROVED` companies nobody approved. The approval gate itself
+still lives in the web proxy only (see `KNOWN_ISSUES.md`).
+
 ## Gotchas hit implementing sign-up approval (2026-08-09)
 
 - **Column-level `REVOKE` does not override an existing table-wide `GRANT`.** The first

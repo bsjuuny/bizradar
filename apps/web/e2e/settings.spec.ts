@@ -20,7 +20,7 @@ test.beforeAll(async ({ request }) => {
   };
   await request.post(`${SUPABASE_URL}/rest/v1/companies`, {
     headers,
-    data: { id: companyId, name: "Settings E2E Co", size_band: "1-5" },
+    data: { id: companyId, name: "Settings E2E Co", size_band: "1-5", approval_status: "APPROVED" },
   });
   await request.post(`${SUPABASE_URL}/rest/v1/company_members`, {
     headers,

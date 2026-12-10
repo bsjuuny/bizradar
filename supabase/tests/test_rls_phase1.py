@@ -99,38 +99,40 @@ def main() -> int:
         token_a = sign_in(email_a, password)
         token_b = sign_in(email_b, password)
 
-        # A creates and joins Company A. The client generates the id and does NOT
-        # request return=representation: an INSERT...RETURNING implicitly re-checks the
-        # table's SELECT policy on the new row, and companies_select_own depends on
-        # auth_company_id(), which is only non-null once company_members exists - a
-        # chicken-and-egg RLS violation on the very first insert otherwise. See
-        # docs/TROUBLESHOOTING.md.
-        company_a_id = str(uuid.uuid4())
+        # Onboarding goes through create_company(): company + owner in one call.
+        resp = rest(
+            "POST", "rpc/create_company", token=token_a,
+            json={"p_name": "RLS Test Co A", "p_size_band": "1-5"},
+        )
+        check("A can create a company", resp.status_code == 200, resp.text)
+        company_a_id = resp.json() if resp.status_code == 200 else None
+
+        resp = rest(
+            "POST", "rpc/create_company", token=token_b,
+            json={"p_name": "RLS Test Co B", "p_size_band": "6-10"},
+        )
+        check("B can create a company", resp.status_code == 200, resp.text)
+        company_b_id = resp.json() if resp.status_code == 200 else None
+
+        # Direct inserts are what skipped approval and let anyone join by company id.
         resp = rest(
             "POST", "companies", token=token_a,
-            json={"id": company_a_id, "name": "RLS Test Co A", "size_band": "1-5"},
+            json={"id": str(uuid.uuid4()), "name": "RLS direct", "size_band": "1-5"},
         )
-        check("A can create a company", resp.status_code == 201, resp.text)
-
-        resp = rest(
-            "POST", "company_members", token=token_a,
-            json={"user_id": user_a_id, "company_id": company_a_id, "role": "owner"},
-        )
-        check("A can join own company", resp.status_code == 201, resp.text)
-
-        # B creates and joins Company B
-        company_b_id = str(uuid.uuid4())
-        resp = rest(
-            "POST", "companies", token=token_b,
-            json={"id": company_b_id, "name": "RLS Test Co B", "size_band": "6-10"},
-        )
-        check("B can create a company", resp.status_code == 201, resp.text)
+        check("Direct company insert is rejected", resp.status_code in (401, 403), resp.text)
 
         resp = rest(
             "POST", "company_members", token=token_b,
-            json={"user_id": user_b_id, "company_id": company_b_id, "role": "owner"},
+            json={"user_id": user_b_id, "company_id": company_a_id, "role": "owner"},
         )
-        check("B can join own company", resp.status_code == 201, resp.text)
+        check("B cannot join A's company by id", resp.status_code in (401, 403), resp.text)
+
+        resp = rest("GET", f"companies?id=eq.{company_a_id}&select=approval_status", token=token_a)
+        check(
+            "A new company is PENDING",
+            resp.status_code == 200 and resp.json() == [{"approval_status": "PENDING"}],
+            resp.text,
+        )
 
         # A can see own company, not B's
         resp = rest("GET", f"companies?id=eq.{company_a_id}", token=token_a)

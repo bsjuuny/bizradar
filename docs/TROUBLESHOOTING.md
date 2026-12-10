@@ -36,6 +36,9 @@ installed and `qwen3.5:9b` is pulled. Everything else in the MVP is independent 
 ## `INSERT` into `companies` fails with "new row violates row-level security policy" even
 ## though the INSERT policy is `with check (true)`
 
+Historical: since the `company_onboarding_rpc` migration, users no longer insert into
+`companies` directly (onboarding calls `create_company()`).
+
 Found while writing the Phase 1 RLS smoke test (`supabase/tests/test_rls_phase1.py`).
 `INSERT ... RETURNING` (what `Prefer: return=representation` / Supabase JS's
 `.insert().select()` do under the hood) makes Postgres also check the table's **SELECT**
